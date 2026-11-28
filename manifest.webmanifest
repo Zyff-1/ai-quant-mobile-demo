@@ -1,0 +1,10 @@
+{
+  "name": "AI量化模拟盘",
+  "short_name": "量化模拟盘",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#101827",
+  "description": "手机端 AI 合约量化模拟盘演示"
+}

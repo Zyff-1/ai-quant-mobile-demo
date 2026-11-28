@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AI量化模拟盘">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<title>AI量化模拟盘</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#151f30;--muted:#9aa9bd;--line:#29364a;--green:#22c58b;--red:#ff647c;--blue:#6da8ff}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(180deg,#111d31,var(--bg) 45%);color:#f4f7fb;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 15px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:680px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;padding:22px 2px 18px}.brand{font-size:20px;font-weight:750}.tag{font-size:12px;color:#7ce2bd;background:#123b35;padding:7px 10px;border-radius:20px}
+h1{font-size:25px;margin:6px 0 4px}.sub{color:var(--muted);font-size:13px;margin-bottom:18px}
+.card{background:rgba(21,31,48,.96);border:1px solid var(--line);border-radius:18px;padding:16px;margin:12px 0;box-shadow:0 10px 30px #0002}
+.label{font-size:12px;color:var(--muted)}.big{font-size:29px;font-weight:750;margin-top:7px;letter-spacing:.2px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:#101a2a;border-radius:14px;padding:13px}.stat strong{display:block;font-size:18px;margin-top:6px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}button{border:0;border-radius:13px;padding:14px 10px;font-size:15px;font-weight:700;color:#fff;background:#2c78df}button.stop{background:#a43b52}button.ghost{background:#26344a;color:#dce7f7}button:disabled{opacity:.4}
+h2{font-size:17px;margin:0 0 13px}.coin{display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-top:1px solid var(--line)}.coin:first-of-type{border-top:0}.symbol{font-weight:700}.price{text-align:right;font-variant-numeric:tabular-nums}.change{font-size:12px;margin-top:4px}.positive{color:var(--green)}.negative{color:var(--red)}
+.pills{display:flex;gap:8px;flex-wrap:wrap}.pill{background:#202d42;color:#dce7f7;padding:8px 10px;border-radius:10px;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px 4px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:500}
+.notice{font-size:11px;color:var(--muted);line-height:1.6;margin:15px 3px}.state{display:inline-flex;align-items:center;gap:7px}.dot{width:8px;height:8px;border-radius:50%;background:#8492a6}.dot.on{background:var(--green);box-shadow:0 0 9px var(--green)}
+footer{text-align:center;color:#66758b;font-size:11px;padding:14px}
+</style>
+</head>
+<body><main>
+<header class="top"><div class="brand">◈ AI 量化模拟盘</div><div class="tag">PAPER TRADING · 模拟盘</div></header>
+<h1>交易控制台</h1><div class="sub">手机端演示版 · 不连接交易所 · 虚拟数据</div>
+<section class="card">
+ <div class="label">模拟账户总资产</div><div class="big" id="equity">3,000.00 USDT</div>
+ <div class="stats" style="margin-top:14px">
+  <div class="stat"><span class="label">今日盈亏</span><strong id="pnl">+0.00 USDT</strong></div>
+  <div class="stat"><span class="label">当前持仓</span><strong id="positions">0 笔</strong></div>
+ </div>
+ <div class="actions"><button id="start">启动模拟</button><button id="stop" class="stop" disabled>停止模拟</button></div>
+ <div style="margin-top:13px;font-size:13px;color:var(--muted)" class="state"><i class="dot" id="dot"></i><span id="status">已停止</span></div>
+</section>
+<section class="card"><h2>行情监控</h2>
+ <div class="coin"><div><div class="symbol">BTC / USDT</div><div class="label">永续 · 5m</div></div><div class="price"><div id="btc">—</div><div class="change" id="btcC">等待启动</div></div></div>
+ <div class="coin"><div><div class="symbol">ETH / USDT</div><div class="label">永续 · 5m</div></div><div class="price"><div id="eth">—</div><div class="change" id="ethC">等待启动</div></div></div>
+ <div class="coin"><div><div class="symbol">SOL / USDT</div><div class="label">永续 · 5m</div></div><div class="price"><div id="sol">—</div><div class="change" id="solC">等待启动</div></div></div>
+</section>
+<section class="card"><h2>策略账户</h2><div class="pills"><span class="pill">AI 随机森林 · 1,000 USDT</span><span class="pill">趋势跟踪 · 1,000 USDT</span><span class="pill">均值回归 · 1,000 USDT</span></div></section>
+<section class="card"><h2>模拟交易记录</h2><table><thead><tr><th>时间</th><th>品种</th><th>方向</th><th>结果</th></tr></thead><tbody id="trades"><tr><td colspan="4" style="color:#9aa9bd">暂无记录，启动模拟后生成演示记录</td></tr></tbody></table><div class="actions"><button class="ghost" id="reset">重置演示数据</button><button class="ghost" id="install" style="display:none">安装到主屏幕</button></div></section>
+<div class="notice">重要提示：本网页仅用于界面与模拟交互演示。行情为随机生成的示意数据，不代表真实市场；启动按钮只启动本页面内的模拟动画，不会执行真实交易。关闭网页或刷新后，模拟状态可能重置。请勿将交易所密钥上传到此公开仓库。</div>
+<footer>AI Quant Demo · GitHub Pages · 模拟盘</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let running=false,timer=null,equity=3000,pnl=0,prices={btc:67500,eth:3500,sol:165},ticks=0;
+const fmt=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+function render(){ $('equity').textContent=fmt(equity)+' USDT';$('pnl').textContent=(pnl>=0?'+':'')+fmt(pnl)+' USDT';$('pnl').className=pnl>=0?'positive':'negative';$('positions').textContent=running?'模拟观察中':'0 笔';$('status').textContent=running?'模拟运行中':'已停止';$('dot').className=running?'dot on':'dot';$('start').disabled=running;$('stop').disabled=!running; }
+function tick(){ticks++;for(const k of Object.keys(prices)){prices[k]*=(1+(Math.random()-.5)*(k==='btc'?.0012:k==='eth'?.0018:.0025));$(k).textContent=fmt(prices[k]);let ch=(Math.random()-.48)*.25;$(k+'C').textContent=(ch>=0?'+':'')+ch.toFixed(2)+'%';$(k+'C').className='change '+(ch>=0?'positive':'negative')}
+if(ticks%8===0){let delta=(Math.random()-.46)*3.2;pnl+=delta;equity=3000+pnl;let row=document.createElement('tr');let time=new Date().toLocaleTimeString('zh-CN',{hour12:false});let sym=['BTC','ETH','SOL'][Math.floor(Math.random()*3)];let side=Math.random()>.5?'观察买入':'观察卖出';row.innerHTML=`<td>${time}</td><td>${sym}</td><td>${side}</td><td class="${delta>=0?'positive':'negative'}">${delta>=0?'+':''}${delta.toFixed(2)} USDT</td>`;if($('trades').children.length===1&&$('trades').children[0].children.length===1)$('trades').innerHTML='';$('trades').prepend(row);while($('trades').children.length>12)$('trades').lastChild.remove()}render()}
+$('start').onclick=()=>{if(running)return;running=true;tick();timer=setInterval(tick,2500);render()};
+$('stop').onclick=()=>{running=false;clearInterval(timer);timer=null;render()};
+$('reset').onclick=()=>{running=false;clearInterval(timer);timer=null;equity=3000;pnl=0;ticks=0;prices={btc:67500,eth:3500,sol:165};$('trades').innerHTML='<tr><td colspan="4" style="color:#9aa9bd">暂无记录，启动模拟后生成演示记录</td></tr>';for(const k of Object.keys(prices)){$(k).textContent='—';$(k+'C').textContent='等待启动';$(k+'C').className='change'}render()};
+render();
+let deferredPrompt=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e;$('install').style.display='block'});$('install').onclick=async()=>{if(deferredPrompt){deferredPrompt.prompt();deferredPrompt=null}else alert('在 Safari 中点击分享按钮，再选择“添加到主屏幕”。')};
+if('serviceWorker'in navigator && location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script></body></html>
