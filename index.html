@@ -1,37 +1,117 @@
 <!doctype html>
-<html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#080d17"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Gate模拟盘">
-<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png">
-<title>Gate 合约模拟终端</title>
-<style>
-:root{color-scheme:dark;--bg:#080d17;--p:#111a29;--p2:#192538;--line:#29364a;--muted:#91a0b5;--fg:#edf2f8;--green:#00c087;--red:#f6465d;--yellow:#f0b90b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding-bottom:24px}main{max-width:760px;margin:auto}.top{position:sticky;top:0;background:#0c1422;border-bottom:1px solid var(--line);padding:15px;display:flex;justify-content:space-between;z-index:3}.brand{font-size:17px;font-weight:800}.brand b{color:var(--yellow)}.tag{background:#283448;padding:5px 8px;border-radius:5px;font-size:11px}.status{padding:10px 15px;color:var(--muted);font-size:11px;display:flex;justify-content:space-between}.wrap{padding:0 12px}.card{background:var(--p);border:1px solid #202d40;border-radius:11px;padding:14px;margin-bottom:11px}.row{display:flex;align-items:center;justify-content:space-between;gap:10px}.muted{color:var(--muted)}.tiny{font-size:11px}.symbol{font-size:18px;font-weight:750}.price{font-size:29px;font-weight:800;margin:10px 0 4px;font-variant-numeric:tabular-nums}.green{color:var(--green)}.red{color:var(--red)}.yellow{color:var(--yellow)}select,input{background:#0b1422;border:1px solid var(--line);color:var(--fg);padding:9px;border-radius:6px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:12px}.metric{background:var(--p2);padding:9px;border-radius:7px}.metric strong{display:block;margin-top:5px;font-size:13px}.buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}button{border:0;border-radius:6px;padding:12px;color:white;font-weight:700}.long{background:#087c5c}.short{background:#a83248}.neutral{background:#34445c}.fieldgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}.fieldgrid label{font-size:11px;color:var(--muted)}.fieldgrid input,.fieldgrid select{width:100%;margin-top:5px}.book{display:grid;grid-template-columns:1fr 1fr;gap:12px}.bookrow{display:flex;justify-content:space-between;padding:4px 0;font-size:11px}.ask{color:var(--red)}.bid{color:var(--green)}canvas{width:100%;height:170px;display:block}.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.stats .metric strong{font-size:16px}.position{border-top:1px solid var(--line);padding:10px 0;display:flex;justify-content:space-between;gap:8px}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;font-size:11px}td,th{padding:9px 5px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}td:first-child,th:first-child{text-align:left}.note{font-size:11px;line-height:1.6;color:#9aa8ba;padding:5px 2px 15px}.empty{text-align:center;padding:14px;color:var(--muted)}
-</style></head><body><main>
-<div class="top"><div class="brand"><b>G</b> GATE · FUTURES</div><span class="tag">模拟交易 · PAPER</span></div>
-<div class="status"><span id="conn">● 正在连接 Gate 公共行情</span><span id="time">--</span></div>
-<div class="wrap">
-<section class="card"><div class="row"><div><div class="symbol" id="contract">BTC_USDT 永续</div><div class="muted tiny">USDT 本位 · Gate 公共市场数据</div></div><select id="symbol"><option>BTC_USDT</option><option>ETH_USDT</option><option>SOL_USDT</option></select></div>
-<div class="price" id="last">--</div><div class="row tiny"><span id="change" class="muted">24h --</span><span class="muted">标记价 <b id="mark">--</b></span></div>
-<div class="metrics"><div class="metric"><span class="muted tiny">24h 最高</span><strong id="high">--</strong></div><div class="metric"><span class="muted tiny">24h 最低</span><strong id="low">--</strong></div><div class="metric"><span class="muted tiny">资金费率</span><strong id="funding">--</strong></div></div></section>
-<section class="card"><div class="row"><b>K线 · 5分钟</b><span class="muted tiny">最近 80 根</span></div><canvas id="chart"></canvas></section>
-<section class="card"><div class="row"><b>盘口深度</b><span class="muted tiny">Gate 公共订单簿</span></div><div class="book" style="margin-top:10px"><div><div class="row muted tiny"><span>卖价</span><span>数量</span></div><div id="asks"></div></div><div><div class="row muted tiny"><span>买价</span><span>数量</span></div><div id="bids"></div></div></div></section>
-<section class="card"><div class="row"><b>模拟下单</b><span class="tag">仅本地虚拟撮合</span></div><div class="fieldgrid"><label>杠杆<select id="lev"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option></select></label><label>保证金 USDT<input id="margin" type="number" min="5" value="50"></label></div><div class="buttons"><button class="long" id="buy">买入 / 做多</button><button class="short" id="sell">卖出 / 做空</button></div><div class="muted tiny" style="margin-top:9px">模拟手续费单边 0.05%，滑点估算 0.02%。下单不会发送至 Gate。</div></section>
-<section class="card"><div class="row"><b>模拟账户</b><button class="neutral" id="reset" style="padding:7px 10px;font-size:11px">重置账户</button></div><div class="stats"><div class="metric"><span class="muted tiny">账户权益</span><strong id="equity">1,000.00</strong></div><div class="metric"><span class="muted tiny">可用余额</span><strong id="balance">1,000.00</strong></div><div class="metric"><span class="muted tiny">未实现盈亏</span><strong id="upnl">0.00</strong></div><div class="metric"><span class="muted tiny">已实现盈亏</span><strong id="rpnl">0.00</strong></div></div><div class="row" style="margin-top:14px"><b class="tiny">当前持仓</b><span class="muted tiny" id="count">0 笔</span></div><div id="positions" class="empty">暂无持仓</div></section>
-<section class="card"><b>模拟成交记录</b><div class="tablewrap"><table><thead><tr><th>时间</th><th>合约</th><th>方向</th><th>价格</th><th>净盈亏</th></tr></thead><tbody id="history"><tr><td colspan="5" class="empty">暂无成交</td></tr></tbody></table></div></section>
-<div class="note">行情通过 Gate API v4 公共 USDT 永续接口获取，不需要 API Key。模拟订单、余额和记录保存在本机浏览器 localStorage。此版本不执行真实交易；撮合为简化模型，未完整模拟资金费结算、维持保证金、强平和合约张数乘数。若网络/CORS 限制导致接口无法访问，页面会显示行情连接错误。不是投资建议，也不保证盈利。</div>
-</div></main>
-<script>
-const API='https://api.gateio.ws/api/v4';let symbol='BTC_USDT',ticker=null,candles=[];const $=x=>document.getElementById(x),n=x=>Number(x||0),fmt=(x,d=2)=>n(x).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}),price=x=>fmt(x,n(x)>100?2:4);
-let account=JSON.parse(localStorage.getItem('gatePaperV2')||'null')||{balance:1000,realized:0,positions:[],history:[]};const save=()=>localStorage.setItem('gatePaperV2',JSON.stringify(account));
-async function api(path){let r=await fetch(API+path,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
-function status(s,ok){$('conn').textContent='● '+s;$('conn').style.color=ok?'#00c087':'#f6465d'}
-async function market(){let [t,b,k,c]=await Promise.all([api('/futures/usdt/tickers?contract='+symbol),api('/futures/usdt/order_book?contract='+symbol+'&limit=8'),api('/futures/usdt/candlesticks?contract='+symbol+'&interval=5m&limit=80'),api('/futures/usdt/contracts/'+symbol)]);ticker=t[0];$('last').textContent=price(ticker.last);let ch=n(ticker.change_percentage);$('change').textContent='24h '+(ch>=0?'+':'')+fmt(ch,2)+'%';$('change').className=ch>=0?'green':'red';$('mark').textContent=price(ticker.mark_price||ticker.last);$('high').textContent=price(ticker.high_24h);$('low').textContent=price(ticker.low_24h);$('funding').textContent=fmt(n(c.funding_rate)*100,4)+'%';$('asks').innerHTML=b.asks.slice(0,8).reverse().map(x=>'<div class="bookrow ask"><span>'+price(x.p)+'</span><span>'+fmt(x.s,3)+'</span></div>').join('');$('bids').innerHTML=b.bids.slice(0,8).map(x=>'<div class="bookrow bid"><span>'+price(x.p)+'</span><span>'+fmt(x.s,3)+'</span></div>').join('');candles=k.reverse().map(x=>({o:n(x.o),h:n(x.h),l:n(x.l),c:n(x.c)}));draw();$('time').textContent=new Date().toLocaleTimeString();status('Gate 公共行情已连接',true);render()}
-function draw(){let c=$('chart'),r=c.getBoundingClientRect(),d=devicePixelRatio||1;c.width=r.width*d;c.height=170*d;let x=c.getContext('2d');x.scale(d,d);if(!candles.length)return;let lo=Math.min(...candles.map(a=>a.l)),hi=Math.max(...candles.map(a=>a.h)),y=v=>162-(v-lo)/(hi-lo||1)*154,step=r.width/candles.length;x.strokeStyle='#00c087';candles.forEach((a,i)=>{x.strokeStyle=a.c>=a.o?'#00c087':'#f6465d';let xx=i*step+step/2;x.beginPath();x.moveTo(xx,y(a.h));x.lineTo(xx,y(a.l));x.stroke();x.fillStyle=x.strokeStyle;x.fillRect(xx-step*.28,y(Math.max(a.o,a.c)),Math.max(2,step*.56),Math.max(1,y(Math.min(a.o,a.c))-y(Math.max(a.o,a.c))))})}
-function pPnl(p){let m=n(ticker?.last||p.entry);return p.side==='LONG'?(m-p.entry)*p.qty:(p.entry-m)*p.qty}
-function render(){let used=account.positions.reduce((s,p)=>s+p.margin,0),up=account.positions.reduce((s,p)=>s+pPnl(p),0);$('equity').textContent=fmt(account.balance+used+up);$('balance').textContent=fmt(account.balance);$('upnl').textContent=fmt(up);$('rpnl').textContent=fmt(account.realized);$('count').textContent=account.positions.length+' 笔';$('positions').innerHTML=account.positions.length?account.positions.map((p,i)=>'<div class="position"><div><b>'+p.contract+'</b><div class="tiny '+(p.side==='LONG'?'green':'red')+'">'+(p.side==='LONG'?'做多':'做空')+' · '+p.lev+'x</div><div class="tiny muted">入场 '+price(p.entry)+' · 数量 '+fmt(p.qty,5)+'</div></div><div style="text-align:right"><b class="'+(pPnl(p)>=0?'green':'red')+'">'+fmt(pPnl(p))+'</b><br><button class="neutral" style="padding:6px 9px;margin-top:5px" onclick="closePosition('+i+')">平仓</button></div></div>').join(''):'<div class="empty">暂无持仓</div>';$('history').innerHTML=account.history.length?account.history.slice(0,30).map(h=>'<tr><td>'+h.time+'</td><td>'+h.symbol+'</td><td class="'+(h.side==='LONG'?'green':'red')+'">'+(h.side==='LONG'?'多':'空')+'</td><td>'+price(h.price)+'</td><td class="'+(h.pnl>=0?'green':'red')+'">'+fmt(h.pnl)+'</td></tr>').join(''):'<tr><td colspan="5" class="empty">暂无成交</td></tr>'}
-function open(side){if(!ticker)return alert('行情还未连接');let m=n($('margin').value),lev=n($('lev').value),p=n(ticker.last);if(m<5||m>account.balance)return alert('保证金至少 5 USDT，且不能超过可用余额');let notional=m*lev,fee=notional*.0005,qty=notional/p;account.balance-=m+fee;account.positions.push({contract:symbol,side,entry:p*(side==='LONG'?1.0002:.9998),qty,margin:m,lev,fee});account.history.unshift({time:new Date().toLocaleTimeString(),symbol,side,price:p,pnl:-fee});save();render()}
-window.closePosition=i=>{let p=account.positions[i];if(!p)return;let m=n(ticker?.last||p.entry),exit=m*(p.side==='LONG'?.9998:1.0002),gross=p.side==='LONG'?(exit-p.entry)*p.qty:(p.entry-exit)*p.qty,fee=exit*p.qty*.0005,net=gross-fee-p.fee;account.balance+=p.margin+gross-fee;account.realized+=net;account.history.unshift({time:new Date().toLocaleTimeString(),symbol:p.contract,side:p.side,price:exit,pnl:net});account.positions.splice(i,1);save();render()};
-$('buy').onclick=()=>open('LONG');$('sell').onclick=()=>open('SHORT');$('symbol').onchange=async e=>{symbol=e.target.value;$('contract').textContent=symbol+' 永续';try{await market()}catch(err){status('行情获取失败：'+err.message,false)}};$('reset').onclick=()=>{if(confirm('确定清空模拟账户？')){account={balance:1000,realized:0,positions:[],history:[]};save();render()}};render();market().catch(e=>status('行情连接失败：'+e.message,false));setInterval(()=>market().catch(e=>status('行情刷新失败：'+e.message,false)),10000);
-if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
-</script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="description" content="Gate 风格合约行情、策略回测与模拟交易面板">
+  <title>Quant Desk · 合约模拟交易</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#"><span class="brand-mark">Q</span><span>QUANT<span class="brand-light"> DESK</span><small>FUTURES SIMULATOR</small></span></a>
+      <div class="top-actions"><span class="live-dot"></span><span id="connectionText">连接行情中</span><button class="icon-btn" id="refreshBtn" title="刷新行情">↻</button></div>
+    </header>
+
+    <nav class="market-strip">
+      <button class="pair active" data-symbol="BTC_USDT">BTC <small>/ USDT</small></button>
+      <button class="pair" data-symbol="ETH_USDT">ETH <small>/ USDT</small></button>
+      <button class="pair" data-symbol="SOL_USDT">SOL <small>/ USDT</small></button>
+      <span class="market-tag">USDT 永续 · 模拟盘</span>
+    </nav>
+
+    <main>
+      <section class="hero-grid">
+        <div class="panel price-panel">
+          <div class="eyebrow">当前合约 <span id="symbolName">BTC_USDT</span></div>
+          <div class="price-line"><strong id="lastPrice">--</strong><span id="change24" class="change">--</span></div>
+          <div class="price-meta">
+            <div><small>标记价格</small><b id="markPrice">--</b></div>
+            <div><small>指数价格</small><b id="indexPrice">--</b></div>
+            <div><small>资金费率</small><b id="fundingRate">--</b></div>
+            <div><small>24h 成交额</small><b id="volume24">--</b></div>
+          </div>
+        </div>
+        <div class="panel account-panel">
+          <div class="panel-heading"><span>模拟账户权益</span><span class="sim-badge">PAPER</span></div>
+          <div class="equity" id="equity">$10,000.00</div>
+          <div class="account-stats">
+            <div><small>可用余额</small><b id="available">$10,000.00</b></div>
+            <div><small>未实现盈亏</small><b id="unrealized">$0.00</b></div>
+            <div><small>累计已实现</small><b id="realized">$0.00</b></div>
+          </div>
+          <button class="text-button" id="resetAccount">重置模拟账户</button>
+        </div>
+      </section>
+
+      <section class="content-grid">
+        <div class="main-column">
+          <section class="panel chart-panel">
+            <div class="panel-heading chart-heading">
+              <div><span class="section-title">行情图表</span><span class="subtle" id="candleInfo">Gate 公共 K 线</span></div>
+              <div class="intervals"><button data-interval="1m" class="active">1分</button><button data-interval="5m">5分</button><button data-interval="15m">15分</button><button data-interval="1h">1小时</button><button data-interval="4h">4小时</button></div>
+            </div>
+            <div class="chart-wrap"><canvas id="priceChart" aria-label="K线图"></canvas><div id="chartMessage" class="chart-message">正在加载 K 线…</div></div>
+            <div class="chart-legend"><span><i class="legend-up"></i>上涨</span><span><i class="legend-down"></i>下跌</span><span id="chartSource">数据来源：Gate API</span></div>
+          </section>
+
+          <section class="panel strategy-panel">
+            <div class="panel-heading"><div><span class="section-title">自动策略</span><span class="subtle">EMA 趋势 + RSI 过滤</span></div><span id="botState" class="state-pill stopped">已停止</span></div>
+            <div class="strategy-description">快线 EMA(9) 上穿慢线 EMA(21)，且 RSI(14) 未超买时做多；下穿且 RSI 未超卖时做空。反向信号平仓并可反手。</div>
+            <div class="strategy-controls">
+              <label>单笔保证金 <div class="input-wrap"><input id="marginInput" type="number" min="5" max="100000" step="5" value="100"> <span>USDT</span></div></label>
+              <label>杠杆 <div class="input-wrap"><input id="leverageInput" type="number" min="1" max="50" step="1" value="3"> <span>x</span></div></label>
+              <label>止盈 <div class="input-wrap"><input id="tpInput" type="number" min="0" max="100" step=".1" value="3"> <span>%</span></div></label>
+              <label>止损 <div class="input-wrap"><input id="slInput" type="number" min="0" max="100" step=".1" value="1.5"> <span>%</span></div></label>
+            </div>
+            <div class="strategy-actions"><button id="startBot" class="btn-primary">▶ 启动自动策略</button><button id="stopBot" class="btn-secondary" disabled>■ 停止策略</button><span class="subtle" id="lastSignal">等待信号</span></div>
+          </section>
+
+          <section class="panel backtest-panel">
+            <div class="panel-heading"><div><span class="section-title">历史回测</span><span class="subtle">基于当前加载的真实历史 K 线</span></div><button id="runBacktest" class="btn-outline">运行回测</button></div>
+            <div class="backtest-stats">
+              <div><small>回测收益</small><b id="btReturn">—</b></div><div><small>胜率</small><b id="btWin">—</b></div><div><small>交易次数</small><b id="btTrades">—</b></div><div><small>最大回撤</small><b id="btDrawdown">—</b></div>
+            </div>
+            <p class="footnote" id="btNote">回测采用 EMA(9/21) + RSI(14)，包含双边手续费估算，不代表未来收益。</p>
+          </section>
+        </div>
+
+        <aside class="side-column">
+          <section class="panel order-panel">
+            <div class="panel-heading"><span class="section-title">模拟下单</span><span class="sim-badge">不连接实盘</span></div>
+            <div class="side-tabs"><button class="active" data-side="long">做多 / 买入</button><button data-side="short">做空 / 卖出</button></div>
+            <label class="field-label">保证金 (USDT)<input id="manualMargin" type="number" min="5" value="100"></label>
+            <label class="field-label">杠杆倍数<select id="manualLeverage"><option>1</option><option>2</option><option selected>3</option><option>5</option><option>10</option><option>20</option><option>50</option></select></label>
+            <div class="order-estimate"><span>预估名义价值</span><b id="orderValue">300.00 USDT</b></div>
+            <button id="placeOrder" class="btn-primary full">开多仓</button>
+            <div class="risk-note">模拟成交使用当前最新价，并计入估算滑点与手续费。</div>
+          </section>
+
+          <section class="panel depth-panel">
+            <div class="panel-heading"><span class="section-title">盘口深度</span><span class="subtle">公开行情</span></div>
+            <div class="depth-labels"><span>价格 (USDT)</span><span>数量</span></div>
+            <div id="asks" class="depth-list"></div>
+            <div class="mid-price" id="depthMid">--</div>
+            <div id="bids" class="depth-list"></div>
+          </section>
+        </aside>
+      </section>
+
+      <section class="panel positions-panel">
+        <div class="panel-heading"><span class="section-title">当前持仓</span><span class="subtle" id="positionCount">0 个仓位</span></div>
+        <div class="table-scroll"><table><thead><tr><th>合约</th><th>方向</th><th>数量</th><th>开仓均价</th><th>标记价格</th><th>杠杆</th><th>未实现盈亏</th><th>操作</th></tr></thead><tbody id="positionsBody"><tr><td colspan="8" class="empty">暂无持仓</td></tr></tbody></table></div>
+      </section>
+
+      <section class="panel history-panel">
+        <div class="panel-heading"><span class="section-title">模拟成交记录</span><button id="exportCsv" class="text-button">导出 CSV ↓</button></div>
+        <div class="table-scroll"><table><thead><tr><th>时间</th><th>合约</th><th>操作</th><th>成交价</th><th>保证金</th><th>已实现盈亏</th><th>来源</th></tr></thead><tbody id="historyBody"><tr><td colspan="7" class="empty">暂无成交记录</td></tr></tbody></table></div>
+      </section>
+      <div class="disclaimer">风险提示：本页面仅用于策略研究和模拟交易。行情可能延迟或请求失败；回测和模拟结果不构成投资建议，也不代表真实交易所成交。所有账户数据保存在当前浏览器本地，清除浏览器数据会导致记录丢失。</div>
+    </main>
+    <footer>QUANT DESK <span>·</span> Powered by Gate public market data <span>·</span> Paper trading only</footer>
+  </div>
+  <script src="./app.js"></script>
+</body>
+</html>
