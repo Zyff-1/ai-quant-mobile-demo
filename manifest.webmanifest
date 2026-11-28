@@ -1,10 +1,20 @@
 {
-  "name": "AI量化模拟盘",
-  "short_name": "量化模拟盘",
+  "name": "Gate 合约模拟终端",
+  "short_name": "Gate模拟盘",
   "start_url": "./",
-  "scope": "./",
   "display": "standalone",
-  "background_color": "#0b1220",
-  "theme_color": "#101827",
-  "description": "手机端 AI 合约量化模拟盘演示"
+  "background_color": "#080d17",
+  "theme_color": "#080d17",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
 }
