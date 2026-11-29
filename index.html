@@ -16,10 +16,29 @@
     </header>
 
     <nav class="market-strip">
-      <button class="pair active" data-symbol="BTC_USDT">BTC <small>/ USDT</small></button>
-      <button class="pair" data-symbol="ETH_USDT">ETH <small>/ USDT</small></button>
-      <button class="pair" data-symbol="SOL_USDT">SOL <small>/ USDT</small></button>
+      <label class="coin-picker-label" for="coinSelect">选择合约</label>
+      <select id="coinSelect" class="coin-picker" aria-label="选择 USDT 永续合约">
+        <option value="BTC_USDT">BTC / USDT</option>
+        <option value="ETH_USDT">ETH / USDT</option>
+        <option value="SOL_USDT">SOL / USDT</option>
+        <option value="XRP_USDT">XRP / USDT</option>
+        <option value="DOGE_USDT">DOGE / USDT</option>
+        <option value="BNB_USDT">BNB / USDT</option>
+        <option value="ADA_USDT">ADA / USDT</option>
+        <option value="LINK_USDT">LINK / USDT</option>
+        <option value="LTC_USDT">LTC / USDT</option>
+        <option value="BCH_USDT">BCH / USDT</option>
+        <option value="DOT_USDT">DOT / USDT</option>
+        <option value="AVAX_USDT">AVAX / USDT</option>
+        <option value="TRX_USDT">TRX / USDT</option>
+      </select>
       <span class="market-tag">USDT 永续 · 模拟盘</span>
+    </nav>
+    <nav class="feature-tabs" aria-label="功能页签">
+      <button class="feature-tab active" data-tab="market">行情总览</button>
+      <button class="feature-tab" data-tab="strategy">自动策略</button>
+      <button class="feature-tab" data-tab="backtest">历史回测</button>
+      <button class="feature-tab" data-tab="trading">模拟交易</button>
     </nav>
 
     <main>

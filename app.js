@@ -156,8 +156,14 @@
     const ret=(bal/10000-1)*100;$("btReturn").textContent=`${ret>=0?"+":""}${fmt(ret,2)}%`;$("btReturn").className=ret>=0?"positive":"negative";$("btWin").textContent=trades?`${fmt(wins/trades*100,1)}%`:"—";$("btTrades").textContent=trades;$("btDrawdown").textContent=`${fmt(maxDD,2)}%`;$("btNote").textContent=`样本 ${data.length} 根 ${state.interval} K 线；初始权益 10,000 USDT；单笔保证金 ${fmt(margin)} USDT、${lev}x；手续费按单边 0.05%估算，未模拟资金费率与强平机制。`;
   }
   function updateOrderEstimate(){const v=num("manualMargin",100)*num("manualLeverage",3);$("orderValue").textContent=`${fmt(v)} USDT`;$("placeOrder").textContent=state.side==="long"?"开多仓":"开空仓";$("placeOrder").style.background=state.side==="long"?"#16c784":"#ea5455";$("placeOrder").style.color="#07131d";}
-  function switchSymbol(symbol){if(state.symbol===symbol)return;state.symbol=symbol;document.querySelectorAll(".pair").forEach(b=>b.classList.toggle("active",b.dataset.symbol===symbol));state.lastBotCandle=null;refreshAll();}
-  document.querySelectorAll(".pair").forEach(b=>b.addEventListener("click",()=>switchSymbol(b.dataset.symbol)));
+  function switchSymbol(symbol){if(state.symbol===symbol)return;state.symbol=symbol;$("coinSelect").value=symbol;state.lastBotCandle=null;refreshAll();}
+  $("coinSelect").addEventListener("change",e=>switchSymbol(e.target.value));
+  document.querySelectorAll(".feature-tab").forEach(b=>b.addEventListener("click",()=>{
+    document.body.dataset.tab=b.dataset.tab;
+    document.querySelectorAll(".feature-tab").forEach(x=>x.classList.toggle("active",x===b));
+    if(b.dataset.tab==="market"){setTimeout(()=>{if(state.candles.length)drawChart();},30);}
+  }));
+  document.body.dataset.tab="market";
   document.querySelectorAll(".intervals button").forEach(b=>b.addEventListener("click",()=>{state.interval=b.dataset.interval;document.querySelectorAll(".intervals button").forEach(x=>x.classList.toggle("active",x===b));refreshCandles().then(()=>{if(state.bot)evaluateBot();}).catch(console.error);}));
   document.querySelectorAll(".side-tabs button").forEach(b=>b.addEventListener("click",()=>{state.side=b.dataset.side;document.querySelectorAll(".side-tabs button").forEach(x=>x.classList.toggle("active",x===b));updateOrderEstimate();}));
   $("manualMargin").addEventListener("input",updateOrderEstimate);$("manualLeverage").addEventListener("change",updateOrderEstimate);
