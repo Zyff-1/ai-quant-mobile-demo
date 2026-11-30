@@ -32,19 +32,22 @@
     // 成本模型
     fee: 0.0005,          // 单边 taker 0.05%
     slippage: 0.0002,     // 0.02%
-    feeGuardMult: 3,      // 预期波动至少覆盖 3 倍往返手续费才允许开仓
-    // 策略
-    activeStrategies: { ema_rsi: true, funding_fade: true, momentum: false },
-    strategy: "ema_rsi",
+    feeGuardMult: 1.5,    // 放宽：ATR 覆盖 1.5 倍往返费即可（模拟盘优先出单）
+    // 策略：默认全部开启，机器人自己决策，用户无需勾选
+    activeStrategies: { ema_rsi: true, funding_fade: true, momentum: true, trend: true },
+    strategy: "auto",
     // 锁定收益参数
-    trailPct: 1.2,        // 从峰值回撤 % 触发移动止损
-    tier1Pct: 1.5,        // 第一档止盈 %
-    tier1Close: 0.5,      // 第一档平掉比例
-    tier2Pct: 3.0,        // 第二档止盈 %
-    lastFundingCheck: 0
+    trailPct: 1.2,
+    tier1Pct: 1.5,
+    tier1Close: 0.5,
+    tier2Pct: 3.0,
+    lastFundingCheck: 0,
+    lastTradeTs: 0,       // 开仓冷却，避免同一根 K 线反复开
+    autoStarted: false,
+    noTradeReason: "等待行情加载…"
   };
 
-  const SETTINGS_KEY = "quantDeskSettingsV30";
+  const SETTINGS_KEY = "quantDeskSettingsV31";
   const defaults = {
     marginInput: "100",
     leverageInput: "3",
@@ -54,7 +57,7 @@
     manualLeverage: "3",
     trailInput: "1.2",
     tier1Input: "1.5",
-    feeGuardInput: "3"
+    feeGuardInput: "1.5"
   };
 
   // ---------- 持久化 ----------
@@ -144,11 +147,12 @@
       `;
       stratPanel.parentNode.insertBefore(extra, stratPanel.nextSibling);
 
-      // 策略开关
+      // 策略开关（默认全开，机器人自己综合决策；仍可手动关）
       const toggles = $("stratToggles");
       if (toggles) {
         toggles.innerHTML = `
-          <label class="chk"><input type="checkbox" data-strat="ema_rsi" ${state.activeStrategies.ema_rsi ? "checked" : ""}> EMA+RSI</label>
+          <label class="chk"><input type="checkbox" data-strat="trend" ${state.activeStrategies.trend !== false ? "checked" : ""}> 趋势</label>
+          <label class="chk"><input type="checkbox" data-strat="ema_rsi" ${state.activeStrategies.ema_rsi ? "checked" : ""}> EMA交叉</label>
           <label class="chk"><input type="checkbox" data-strat="funding_fade" ${state.activeStrategies.funding_fade ? "checked" : ""}> 资金费率</label>
           <label class="chk"><input type="checkbox" data-strat="momentum" ${state.activeStrategies.momentum ? "checked" : ""}> 动量</label>
         `;
@@ -157,6 +161,7 @@
             state.activeStrategies[inp.dataset.strat] = inp.checked;
             saveSettings();
             renderStrategyDiagnostics();
+            if (state.bot) evaluateBot();
           });
         });
       }
@@ -214,8 +219,14 @@
       const box = document.createElement("div");
       box.id = "aiDiagnose";
       box.className = "ai-panel";
-      box.innerHTML = "<strong>AI 诊断</strong> · 加载行情后自动分析";
+      box.innerHTML = "<strong>AI 自主决策</strong> · 行情就绪后自动启动，无需手动选策略";
       stratActions.parentNode.appendChild(box);
+    }
+    // 改写策略说明
+    const desc = document.querySelector(".strategy-description");
+    if (desc) {
+      desc.textContent =
+        "机器人自动综合：趋势跟随、EMA 交叉、资金费率、动量。多数同向则开仓；持仓后自动阶梯止盈 + 移动止损。页面打开后自动运行，无需你点选。";
     }
   }
 
@@ -291,6 +302,7 @@
       applyFundingAccrual();
       setConnection(true, "Gate 行情已连接");
       $("chartMessage").style.display = state.candles.length ? "none" : "grid";
+      tryAutoStart();
       if (state.bot) evaluateBot();
     } catch (e) {
       setConnection(false, "行情连接失败");
@@ -583,37 +595,48 @@
     };
   }
 
-  // ---------- 多策略信号 ----------
+  // ---------- 多策略信号（更积极，机器人自己决策） ----------
   function signalEmaRsi(data, idx, ind) {
     if (idx < 22) return null;
-    const p = idx - 1,
-      i = idx;
+    const p = idx - 1, i = idx;
     const up = ind.fast[p] <= ind.slow[p] && ind.fast[i] > ind.slow[i];
     const down = ind.fast[p] >= ind.slow[p] && ind.fast[i] < ind.slow[i];
-    if (up && ind.rsi[i] < 70) return { side: "long", strategy: "ema_rsi", conf: 0.7 };
-    if (down && ind.rsi[i] > 30) return { side: "short", strategy: "ema_rsi", conf: 0.7 };
+    if (up && ind.rsi[i] < 75) return { side: "long", strategy: "ema交叉", conf: 0.75 };
+    if (down && ind.rsi[i] > 25) return { side: "short", strategy: "ema交叉", conf: 0.75 };
+    return null;
+  }
+
+  /** 趋势跟随：快线在慢线上方且 RSI 健康 → 做多（不必等交叉，更容易出单） */
+  function signalTrend(data, idx, ind) {
+    if (idx < 25) return null;
+    const i = idx;
+    const spread = (ind.fast[i] - ind.slow[i]) / ind.slow[i] * 100;
+    const r = ind.rsi[i];
+    // 快线明显高于慢线，RSI 在 45-72
+    if (spread > 0.08 && r >= 45 && r <= 72) return { side: "long", strategy: "趋势多", conf: 0.55 + Math.min(0.2, spread) };
+    if (spread < -0.08 && r >= 28 && r <= 55) return { side: "short", strategy: "趋势空", conf: 0.55 + Math.min(0.2, -spread) };
     return null;
   }
 
   function signalFundingFade() {
     const t = state.ticker;
     if (!t) return null;
-    const rate = Number(t.funding_rate) || 0; // e.g. 0.0001 = 0.01%
-    // 极端正费率 → 做空；极端负费率 → 做多（逆向）
-    if (rate >= 0.0005) return { side: "short", strategy: "funding_fade", conf: Math.min(0.9, 0.5 + rate * 200) };
-    if (rate <= -0.0005) return { side: "long", strategy: "funding_fade", conf: Math.min(0.9, 0.5 + Math.abs(rate) * 200) };
+    const rate = Number(t.funding_rate) || 0;
+    // 放宽阈值：|费率| >= 0.01% 即可参与（正常市场约 0.005%~0.01%）
+    if (rate >= 0.0001) return { side: "short", strategy: "费率空", conf: Math.min(0.85, 0.45 + rate * 400) };
+    if (rate <= -0.0001) return { side: "long", strategy: "费率多", conf: Math.min(0.85, 0.45 + Math.abs(rate) * 400) };
     return null;
   }
 
   function signalMomentum(data, idx, ind) {
-    if (idx < 30) return null;
+    if (idx < 20) return null;
     const mom = ind.mom[idx];
     const r = ind.rsi[idx];
-    // 10 根涨幅 > 1.5% 且 RSI 未超买
-    if (mom > 1.5 && r < 68 && ind.fast[idx] > ind.slow[idx])
-      return { side: "long", strategy: "momentum", conf: 0.6 };
-    if (mom < -1.5 && r > 32 && ind.fast[idx] < ind.slow[idx])
-      return { side: "short", strategy: "momentum", conf: 0.6 };
+    // 放宽：10 根涨跌 > 0.6% 即可
+    if (mom > 0.6 && r < 72 && ind.fast[idx] >= ind.slow[idx] * 0.998)
+      return { side: "long", strategy: "动量多", conf: 0.55 };
+    if (mom < -0.6 && r > 28 && ind.fast[idx] <= ind.slow[idx] * 1.002)
+      return { side: "short", strategy: "动量空", conf: 0.55 };
     return null;
   }
 
@@ -622,6 +645,10 @@
     const signals = [];
     if (state.activeStrategies.ema_rsi) {
       const s = signalEmaRsi(data, idx, ind);
+      if (s) signals.push(s);
+    }
+    if (state.activeStrategies.trend !== false) {
+      const s = signalTrend(data, idx, ind);
       if (s) signals.push(s);
     }
     if (state.activeStrategies.funding_fade) {
@@ -635,15 +662,29 @@
     return { signals, ind };
   }
 
-  /** 综合信号：同向可叠加置信度，冲突则观望 */
+  /** 综合信号：多数表决，同向叠加；冲突时取置信度更高的一侧（不再完全观望） */
   function resolveSignal(data, idx) {
     const { signals, ind } = collectSignals(data, idx);
     if (!signals.length) return { signal: null, ind, signals };
     const longs = signals.filter((s) => s.side === "long");
     const shorts = signals.filter((s) => s.side === "short");
-    if (longs.length && shorts.length) return { signal: null, ind, signals, conflict: true };
+    const longScore = longs.reduce((a, s) => a + s.conf, 0);
+    const shortScore = shorts.reduce((a, s) => a + s.conf, 0);
+    // 冲突时选分数更高的一边，两边接近则观望
+    if (longs.length && shorts.length) {
+      if (Math.abs(longScore - shortScore) < 0.15)
+        return { signal: null, ind, signals, conflict: true };
+      const list = longScore > shortScore ? longs : shorts;
+      const conf = Math.min(0.9, list.reduce((a, s) => a + s.conf, 0) / list.length);
+      return {
+        signal: { side: list[0].side, strategies: list.map((s) => s.strategy), conf },
+        ind,
+        signals,
+        conflict: false
+      };
+    }
     const list = longs.length ? longs : shorts;
-    const conf = Math.min(0.95, list.reduce((a, s) => a + s.conf, 0) / list.length + (list.length - 1) * 0.1);
+    const conf = Math.min(0.95, list.reduce((a, s) => a + s.conf, 0) / list.length + (list.length - 1) * 0.08);
     return {
       signal: { side: list[0].side, strategies: list.map((s) => s.strategy), conf },
       ind,
@@ -651,20 +692,20 @@
     };
   }
 
-  // ---------- 费用门槛（Fee Guardian） ----------
+  // ---------- 费用门槛（Fee Guardian）——模拟盘放宽，避免长期零成交 ----------
   function roundTripFeePct() {
-    // 双边手续费 + 双边滑点（百分比）
     return (state.fee * 2 + state.slippage * 2) * 100;
   }
 
   function passesFeeGuard(data, idx, ind) {
-    const mult = state.feeGuardMult || 3;
+    const mult = state.feeGuardMult || 1.5;
     const need = roundTripFeePct() * mult;
-    // 用 ATR% 作为预期波动代理
     const price = data[idx]?.c || 0;
     const a = ind.atr[idx] || 0;
     const atrPct = price > 0 ? (a / price) * 100 : 0;
-    return { ok: atrPct >= need, atrPct, need };
+    // 模拟盘：若 ATR 数据不足，默认放行，避免卡死
+    if (!(a > 0) || idx < 20) return { ok: true, atrPct, need, soft: true };
+    return { ok: atrPct >= need * 0.6 || atrPct >= 0.12, atrPct, need }; // 最低 0.12% 波动或达到门槛的 60%
   }
 
   // ---------- 账户 / 持仓 ----------
@@ -772,15 +813,14 @@
       return false;
     }
 
-    // Fee Guard：自动策略时强制检查
-    if (source === "自动策略" && state.candles.length > 30) {
+    // Fee Guard：AI 自动开仓时检查（已在 evaluateBot 拦过一次，这里再兜底）
+    if ((source === "自动策略" || source === "AI自动") && state.candles.length > 30) {
       const idx = state.candles.length - 2;
       const ind = indicators(state.candles);
       const g = passesFeeGuard(state.candles, idx, ind);
       if (!g.ok) {
         console.info(`费用门槛未过：ATR% ${g.atrPct.toFixed(2)} < 需要 ${g.need.toFixed(2)}`);
-        if ($("lastSignal"))
-          $("lastSignal").textContent = `策略运行中 · 费用门槛拦截（ATR ${fmt(g.atrPct, 2)}% < ${fmt(g.need, 2)}%）`;
+        state.noTradeReason = `费用门槛拦截 ATR ${fmt(g.atrPct, 2)}%`;
         return false;
       }
     }
@@ -927,60 +967,73 @@
     const { signal, ind, signals, conflict } = resolveSignal(state.candles, idx);
     const g = passesFeeGuard(state.candles, idx, ind);
     const fr = Number(state.ticker?.funding_rate || 0) * 100;
-    const price = state.candles[idx].c;
     const atrPct = g.atrPct;
+    const posCount = state.account.positions.filter((p) => p.symbol === state.symbol).length;
 
     let actionTag = '<span class="tag tag-hold">观望</span>';
-    let advice = "当前没有足够一致的信号，建议等待更清晰的交叉或费率极端。";
+    let advice = state.noTradeReason || "正在分析行情…";
 
     if (conflict) {
       actionTag = '<span class="tag tag-hold">冲突</span>';
-      advice = "趋势与资金费率方向相反，优先观望或减小仓位。";
+      advice = "多空分数接近，本根观望，等待下一根 K 线。";
     } else if (signal) {
       actionTag =
         signal.side === "long"
-          ? '<span class="tag tag-long">倾向做多</span>'
-          : '<span class="tag tag-short">倾向做空</span>';
-      if (!g.ok) {
-        advice = `信号存在，但 ATR ${fmt(atrPct, 2)}% 不足以覆盖 ${fmt(g.need, 2)}% 费用门槛，自动策略会拦截。可降低杠杆或等待波动放大。`;
+          ? '<span class="tag tag-long">决策做多</span>'
+          : '<span class="tag tag-short">决策做空</span>';
+      if (posCount > 0) {
+        advice = `已有持仓，由止盈/止损/移动止损自动管理。信号：${signal.strategies.join(" + ")}`;
+      } else if (!g.ok) {
+        advice = `有信号（${signal.strategies.join("+")}），但波动不足以覆盖费用，暂缓开仓。`;
       } else {
-        advice = `综合 ${signal.strategies.join(" + ")}，置信度 ${fmt(signal.conf * 100, 0)}%。建议单笔保证金控制在分配额度内，启用移动止损锁定利润。`;
+        advice = `综合 ${signal.strategies.join(" + ")}，置信 ${fmt(signal.conf * 100, 0)}%。机器人将自动开仓并锁定收益。`;
       }
     }
 
-    const feeInfo = `往返费用约 ${fmt(roundTripFeePct(), 3)}% · 门槛 ${state.feeGuardMult}x · 当前 ATR ${fmt(atrPct, 2)}%`;
-    const fundInfo =
-      fr > 0.05
-        ? `资金费率偏高正值（多头付费），对多头不利`
-        : fr < -0.05
-          ? `资金费率偏高负值（空头付费），对空头不利`
-          : `资金费率中性`;
+    const runState = state.bot ? "🟢 自动交易中（无需手动选择）" : "🔴 已停止";
+    const feeInfo = `往返约 ${fmt(roundTripFeePct(), 3)}% · 门槛×${state.feeGuardMult} · ATR ${fmt(atrPct, 2)}%`;
+    const fundInfo = `当前 ${fmt(fr, 4)}%`;
 
     box.innerHTML = `
-      <div style="margin-bottom:6px">${actionTag}<strong>AI 诊断</strong></div>
+      <div style="margin-bottom:6px">${actionTag}<strong>AI 自主决策</strong> · ${runState}</div>
       <div>${advice}</div>
-      <div class="cost-row"><span>费用模型</span><b>${feeInfo}</b></div>
-      <div class="cost-row"><span>资金费率</span><b>${fmt(fr, 4)}% · ${fundInfo}</b></div>
-      <div class="cost-row"><span>锁定收益</span><b>阶梯 ${state.tier1Pct}% 平 ${state.tier1Close * 100}% → 移动止损 ${state.trailPct}%</b></div>
+      <div class="cost-row"><span>费用/波动</span><b>${feeInfo}</b></div>
+      <div class="cost-row"><span>资金费率</span><b>${fundInfo}</b></div>
+      <div class="cost-row"><span>锁定收益</span><b>阶梯 ${state.tier1Pct}% → 移动止损 ${state.trailPct}%</b></div>
+      <div class="cost-row"><span>无交易原因</span><b>${state.noTradeReason || "—"}</b></div>
     `;
   }
 
-  // ---------- 自动策略主循环 ----------
+  // ---------- 自动策略主循环（默认自动跑，自己决策） ----------
   function evaluateBot() {
-    if (!state.bot || state.candles.length < 30) return;
+    if (!state.bot || state.candles.length < 30) {
+      state.noTradeReason = state.bot ? "K线不足，等待数据" : "策略未启动";
+      return;
+    }
     const idx = state.candles.length - 2;
     const candle = state.candles[idx];
-    if (state.lastBotCandle === candle.t) return;
-    state.lastBotCandle = candle.t;
+    // 允许同一根 K 线在首次看到时处理；之后每根新 K 线一次
+    const isNewBar = state.lastBotCandle !== candle.t;
+    if (!isNewBar && Date.now() - state.lastTradeTs < 60_000) {
+      // 同一根内仅做风控，不再重复开仓
+      checkRisk();
+      return;
+    }
+    if (isNewBar) state.lastBotCandle = candle.t;
 
-    const { signal } = resolveSignal(state.candles, idx);
+    const { signal, ind, conflict } = resolveSignal(state.candles, idx);
+    const g = passesFeeGuard(state.candles, idx, ind);
     renderStrategyDiagnostics();
     renderAIDiagnose();
 
-    if (!signal) return;
-
-    if ($("lastSignal"))
-      $("lastSignal").textContent = `策略运行中 · ${candleTimeLabel(candle.t)} · 检测到${signal.side === "long" ? "做多" : "做空"}（${signal.strategies.join("+")}）`;
+    if (!signal) {
+      state.noTradeReason = conflict
+        ? "多空信号接近，暂时观望"
+        : "当前无明确方向（趋势/动量/交叉均未触发）";
+      if ($("lastSignal"))
+        $("lastSignal").textContent = `自动运行中 · ${candleTimeLabel(candle.t)} · ${state.noTradeReason}`;
+      return;
+    }
 
     // 反向先平
     const existing = state.account.positions.filter((p) => p.symbol === state.symbol);
@@ -988,15 +1041,40 @@
       if (p.side !== signal.side) closePosition(p.id, "策略反向信号");
     });
 
-    // 同向已有仓则不再开
-    if (!state.account.positions.some((p) => p.symbol === state.symbol && p.side === signal.side)) {
-      openPosition(
-        signal.side,
-        num("marginInput", 100),
-        Math.min(50, num("leverageInput", 3)),
-        "自动策略",
-        { strategies: signal.strategies }
-      );
+    // 同向已有仓不再加仓
+    if (state.account.positions.some((p) => p.symbol === state.symbol && p.side === signal.side)) {
+      state.noTradeReason = `已有同向持仓，继续持有并执行止盈止损`;
+      if ($("lastSignal"))
+        $("lastSignal").textContent = `自动运行中 · 已持有${signal.side === "long" ? "多" : "空"}仓 · ${signal.strategies.join("+")}`;
+      return;
+    }
+
+    if (!g.ok) {
+      state.noTradeReason = `费用门槛：ATR ${fmt(g.atrPct, 2)}% < 需要约 ${fmt(g.need, 2)}%`;
+      if ($("lastSignal"))
+        $("lastSignal").textContent = `自动运行中 · 有信号但被费用门槛拦截 · ${state.noTradeReason}`;
+      return;
+    }
+
+    // 开仓冷却：两次开仓至少间隔 2 根 K 线时间的一半，避免刷单
+    if (Date.now() - state.lastTradeTs < 45_000) {
+      state.noTradeReason = "开仓冷却中";
+      return;
+    }
+
+    if ($("lastSignal"))
+      $("lastSignal").textContent = `自动运行中 · 决策：${signal.side === "long" ? "开多" : "开空"} · ${signal.strategies.join("+")} · 置信 ${fmt(signal.conf * 100, 0)}%`;
+
+    const ok = openPosition(
+      signal.side,
+      num("marginInput", 100),
+      Math.min(50, num("leverageInput", 3)),
+      "AI自动",
+      { strategies: signal.strategies }
+    );
+    if (ok) {
+      state.lastTradeTs = Date.now();
+      state.noTradeReason = `已开${signal.side === "long" ? "多" : "空"} · ${signal.strategies.join("+")}`;
     }
   }
 
@@ -1004,10 +1082,12 @@
     if (state.bot) return;
     state.bot = true;
     state.lastBotCandle = null;
-    $("botState").textContent = "运行中";
-    $("botState").className = "state-pill running";
-    $("startBot").disabled = true;
-    $("stopBot").disabled = false;
+    if ($("botState")) {
+      $("botState").textContent = "自动运行中";
+      $("botState").className = "state-pill running";
+    }
+    if ($("startBot")) $("startBot").disabled = true;
+    if ($("stopBot")) $("stopBot").disabled = false;
     evaluateBot();
     state.botTimer = setInterval(async () => {
       try {
@@ -1019,16 +1099,28 @@
       } catch (e) {
         console.warn(e);
       }
-    }, 15000);
+    }, 12000); // 稍加快轮询
   }
 
   function stopBot() {
     state.bot = false;
     clearInterval(state.botTimer);
-    $("botState").textContent = "已停止";
-    $("botState").className = "state-pill stopped";
-    $("startBot").disabled = false;
-    $("stopBot").disabled = true;
+    if ($("botState")) {
+      $("botState").textContent = "已停止";
+      $("botState").className = "state-pill stopped";
+    }
+    if ($("startBot")) $("startBot").disabled = false;
+    if ($("stopBot")) $("stopBot").disabled = true;
+  }
+
+  /** 行情就绪后自动启动，无需用户点选策略或点启动 */
+  function tryAutoStart() {
+    if (state.autoStarted || state.bot) return;
+    if (state.candles.length < 30 || !state.ticker) return;
+    state.autoStarted = true;
+    startBot();
+    if ($("lastSignal"))
+      $("lastSignal").textContent = "AI 已自动启动 · 正在根据行情自主决策…";
   }
 
   // ---------- 回测（含费用 + 简化资金费率） ----------
