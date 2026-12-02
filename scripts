@@ -1,0 +1,236 @@
+import fs from "node:fs/promises";
+
+function replaceOnce(source, before, after, label) {
+  const count = source.split(before).length - 1;
+  if (count !== 1) throw new Error(`${label}: 预期匹配 1 次，实际 ${count} 次；为避免误改已停止。`);
+  return source.replace(before, after);
+}
+
+let app = await fs.readFile("app.js", "utf8");
+let html = await fs.readFile("index.html", "utf8");
+let css = await fs.readFile("styles.css", "utf8");
+
+// 新账户 1,000 USDT；只有空白旧账户才自动迁移，已有历史账户不清空。
+app = replaceOnce(app, 'account: { initial: 10000, realized: 0, positions: [], history: [], fundingPaid: 0 }',
+  'account: { initial: 1000, realized: 0, positions: [], history: [], fundingPaid: 0 }', "默认模拟本金");
+app = replaceOnce(app, 'Math.max(0, Number(state.allocations[symbol] ?? 2000) || 0)',
+  'Math.max(0, Number(state.allocations[symbol] ?? 1000) || 0)', "币种默认分配");
+app = replaceOnce(app, 'state.account = { initial: 10000, realized: 0, positions: [], history: [], fundingPaid: 0 };',
+  'state.account = { initial: 1000, realized: 0, positions: [], history: [], fundingPaid: 0 };', "重置账户本金");
+app = replaceOnce(app, '        state.account = { fundingPaid: 0, ...saved };',
+  '        state.account = { fundingPaid: 0, ...saved };\n        if (Number(state.account.initial) === 10000 && state.account.positions.length === 0 && state.account.history.length === 0) state.account.initial = 1000;',
+  "空白旧账户本金迁移");
+app = replaceOnce(app, 'limit=500`',
+  'limit=240`', "K线加载数量");
+app = replaceOnce(app, '}, 12000); // 稍加快轮询',
+  '}, 30000); // 降低移动端请求频率，减少卡顿', "策略轮询");
+app = replaceOnce(app, '  }, 5000);',
+  '  }, 15000);', "行情轮询");
+
+// API 缓存：页面重进先用本地快照，后台刷新；网络失败时继续展示最近一次行情。
+const oldApi = `  async function api(path) {
+    const r = await fetch(API + path, { headers: { Accept: "application/json" }, cache: "no-store" });
+    if (!r.ok) throw new Error(\`Gate API \${r.status}\`);
+    return r.json();
+  }`;
+const newApi = `  const marketCacheKey = "quantDeskMarketCacheV32";
+  const marketInflight = new Map();
+  function cacheTtl(path) {
+    if (path.includes("candlesticks")) return 20000;
+    if (path.includes("order_book")) return 5000;
+    return 8000;
+  }
+  async function api(path) {
+    let cache = {};
+    try { cache = JSON.parse(localStorage.getItem(marketCacheKey) || "{}"); } catch (e) {}
+    const saved = cache[path];
+    const fresh = saved && Date.now() - saved.at < cacheTtl(path);
+    if (fresh) return saved.data;
+
+    const request = () => {
+      if (marketInflight.has(path)) return marketInflight.get(path);
+      const task = fetch(API + path, {
+        headers: { Accept: "application/json" }, cache: "no-store",
+        signal: AbortSignal.timeout(9000)
+      }).then(async r => {
+        if (!r.ok) throw new Error(\`Gate API \${r.status}\`);
+        const data = await r.json();
+        let latest = {};
+        try { latest = JSON.parse(localStorage.getItem(marketCacheKey) || "{}"); } catch (e) {}
+        latest[path] = { at: Date.now(), data };
+        try { localStorage.setItem(marketCacheKey, JSON.stringify(latest)); } catch (e) {}
+        return data;
+      }).finally(() => marketInflight.delete(path));
+      marketInflight.set(path, task);
+      return task;
+    };
+
+    // 有旧快照时立即返回，后台刷新；下一轮刷新周期自动使用新数据。
+    if (saved && saved.data) {
+      request().catch(() => {});
+      return saved.data;
+    }
+    return request();
+  }`;
+app = replaceOnce(app, oldApi, newApi, "行情缓存 API");
+
+// 资金费率估算时，无论费率是否为零都推进检查时间，避免后续突然补扣整段历史时间。
+app = replaceOnce(app,
+  `      const payment = notional * rate * periods * (p.side === "long" ? -1 : 1);
+      if (Math.abs(payment) > 0.0001) {
+        p.fundingAccrued = (p.fundingAccrued || 0) + payment;
+        state.account.fundingPaid = (state.account.fundingPaid || 0) + payment;
+        p.lastFundingTs = now;
+      }`,
+  `      const payment = notional * rate * periods * (p.side === "long" ? -1 : 1);
+      p.lastFundingTs = now;
+      if (Math.abs(payment) > 0.0001) {
+        p.fundingAccrued = (p.fundingAccrued || 0) + payment;
+        state.account.fundingPaid = (state.account.fundingPaid || 0) + payment;
+      }`, "资金费率时间戳");
+
+// 交易日志增加费用拆分字段。
+app = replaceOnce(app,
+  `  function log(action, price, margin, pnlValue, source, symbol = state.symbol) {
+    state.account.history.unshift({
+      time: Date.now(),
+      symbol,
+      action,
+      price,
+      margin,
+      pnl: pnlValue,
+      source
+    });`,
+  `  function log(action, price, margin, pnlValue, source, symbol = state.symbol, costs = {}) {
+    state.account.history.unshift({
+      time: Date.now(), symbol, action, price, margin, pnl: pnlValue, source,
+      entryFee: Number(costs.entryFee || 0),
+      exitFee: Number(costs.exitFee || 0),
+      funding: Number(costs.funding || 0),
+      grossPnl: Number(costs.grossPnl || 0),
+      netPnl: Number(costs.netPnl ?? pnlValue ?? 0)
+    });`, "交易日志字段");
+
+// 开仓记录手续费。
+app = replaceOnce(app,
+  '    log(side === "long" ? "开多" : "开空", fill, margin, -fee, source);',
+  '    log(side === "long" ? "开多" : "开空", fill, margin, -fee, source, state.symbol, { entryFee: fee, netPnl: -fee });',
+  "开仓手续费记录");
+
+// 平仓拆分开仓费、平仓费、资金费、毛盈亏和整笔净盈亏。
+app = replaceOnce(app,
+  `    const fundingPart = (p.fundingAccrued || 0) * ratio;
+    const net = gross - fee + fundingPart;
+
+    state.account.realized += net;
+
+    if (closeQty >= p.qty - 1e-12) {
+      state.account.positions.splice(idx, 1);
+      log(p.side === "long" ? "平多" : "平空", price, p.margin * ratio, net, source, p.symbol);
+    } else {
+      // 部分平仓
+      p.qty -= closeQty;
+      p.margin *= 1 - ratio;
+      p.fundingAccrued = (p.fundingAccrued || 0) * (1 - ratio);
+      log(p.side === "long" ? "减多" : "减空", price, p.margin * ratio, net, source, p.symbol);
+    }`,
+  `    const fundingPart = (p.fundingAccrued || 0) * ratio;
+    const entryFeePart = (p.fee || 0) * ratio;
+    const net = gross - fee + fundingPart;
+    const tradeNet = gross - entryFeePart - fee + fundingPart;
+
+    state.account.realized += net;
+
+    if (closeQty >= p.qty - 1e-12) {
+      state.account.positions.splice(idx, 1);
+      log(p.side === "long" ? "平多" : "平空", price, p.margin * ratio, tradeNet, source, p.symbol,
+        { entryFee: entryFeePart, exitFee: fee, funding: fundingPart, grossPnl: gross, netPnl: tradeNet });
+    } else {
+      // 部分平仓：按平仓比例分摊开仓费和资金费，剩余仓位保留未结算部分。
+      const closedMargin = p.margin * ratio;
+      p.qty -= closeQty;
+      p.margin *= 1 - ratio;
+      p.fee = (p.fee || 0) * (1 - ratio);
+      p.fundingAccrued = (p.fundingAccrued || 0) * (1 - ratio);
+      log(p.side === "long" ? "减多" : "减空", price, closedMargin, tradeNet, source, p.symbol,
+        { entryFee: entryFeePart, exitFee: fee, funding: fundingPart, grossPnl: gross, netPnl: tradeNet });
+    }`, "平仓费用账务");
+
+// 历史表渲染为费用透明视图。
+const oldHistory = `  function renderHistory() {
+    const h = state.account.history.slice(0, 50);
+    $("historyBody").innerHTML = h.length
+      ? h
+          .map(
+            (x) =>
+              \`<tr><td>\${new Date(x.time).toLocaleString()}</td><td>\${x.symbol}</td><td class="\${x.action.includes("多") ? "direction-long" : x.action.includes("空") ? "direction-short" : ""}">\${x.action}</td><td>\${fmt(x.price, 2)}</td><td>\${money(x.margin)}</td><td class="\${x.pnl >= 0 ? "positive" : "negative"}">\${money(x.pnl)}</td><td>\${x.source}</td></tr>\`
+          )
+          .join("")
+      : '<tr><td colspan="7" class="empty">暂无成交记录</td></tr>';
+  }`;
+const newHistory = `  function renderHistory() {
+    const h = state.account.history.slice(0, 50);
+    $("historyBody").innerHTML = h.length ? h.map(x => {
+      const net = Number(x.netPnl ?? x.pnl ?? 0);
+      const gross = Number(x.grossPnl || 0);
+      return \`<tr>
+        <td>\${new Date(x.time).toLocaleString()}</td><td>\${x.symbol}</td>
+        <td class="\${x.action.includes("多") ? "direction-long" : x.action.includes("空") ? "direction-short" : ""}">\${x.action}</td>
+        <td>\${fmt(x.price, 2)}</td><td>\${money(x.margin)}</td>
+        <td>\${money(gross)}</td><td>\${money(x.entryFee || 0)}</td>
+        <td>\${money(x.exitFee || 0)}</td><td class="\${Number(x.funding || 0) >= 0 ? "positive" : "negative"}">\${money(x.funding || 0)}</td>
+        <td class="\${net >= 0 ? "positive" : "negative"}">\${money(net)}</td><td>\${x.source}</td>
+      </tr>\`;
+    }).join("") : '<tr><td colspan="11" class="empty">暂无成交记录</td></tr>';
+  }`;
+app = replaceOnce(app, oldHistory, newHistory, "交易记录渲染");
+
+// 页面账户初始展示与交易表头同步为 1,000 USDT 和费用拆分列。
+html = html.replaceAll("$10,000.00", "$1,000.00");
+html = replaceOnce(html,
+  '<tr><th>时间</th><th>合约</th><th>操作</th><th>成交价</th><th>保证金</th><th>已实现盈亏</th><th>来源</th></tr>',
+  '<tr><th>时间</th><th>合约</th><th>操作</th><th>成交价</th><th>保证金</th><th>毛盈亏</th><th>开仓手续费</th><th>平仓手续费</th><th>资金费</th><th>净盈亏</th><th>来源</th></tr>',
+  "交易记录表头");
+html = replaceOnce(html, 'colspan="7" class="empty">暂无成交记录', 'colspan="11" class="empty">暂无成交记录', "交易记录空状态");
+
+// 手机端底部固定功能栏、图表高度和横向明细滚动。
+css += `
+/* V3.2 mobile polish */
+@media(max-width:620px){
+  body{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+  .feature-tabs{
+    position:fixed;left:10px;right:10px;bottom:env(safe-area-inset-bottom);
+    z-index:100;margin:0;padding:7px 6px;background:rgba(11,18,32,.96);
+    border:1px solid #26364d;border-radius:12px;backdrop-filter:blur(12px);
+    box-shadow:0 8px 28px rgba(0,0,0,.35)
+  }
+  .feature-tab{min-width:0;padding:10px 5px;font-size:10px}
+  .chart-wrap{height:290px}
+}
+.history-panel .table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.history-panel table{min-width:920px}
+`;
+
+// CSV 导出字段扩展。
+app = replaceOnce(app,
+  `      ["时间", "合约", "操作", "价格", "保证金", "已实现盈亏", "来源"],
+      ...state.account.history.map((x) => [
+        new Date(x.time).toISOString(),
+        x.symbol,
+        x.action,
+        x.price,
+        x.margin,
+        x.pnl,
+        x.source
+      ])`,
+  `      ["时间", "合约", "操作", "价格", "保证金", "毛盈亏", "开仓手续费", "平仓手续费", "资金费", "净盈亏", "来源"],
+      ...state.account.history.map((x) => [
+        new Date(x.time).toISOString(), x.symbol, x.action, x.price, x.margin,
+        x.grossPnl || 0, x.entryFee || 0, x.exitFee || 0, x.funding || 0,
+        x.netPnl ?? x.pnl ?? 0, x.source
+      ])`, "CSV费用字段");
+
+await fs.writeFile("app.js", app);
+await fs.writeFile("index.html", html);
+await fs.writeFile("styles.css", css);
+console.log("V3.2 前端补丁已应用：1000 USDT、行情缓存、降低轮询、费用明细。");
